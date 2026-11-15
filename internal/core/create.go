@@ -168,8 +168,15 @@ func copyFiles(src, dst string, patterns []string) []string {
 		if _, err := os.Lstat(target); err == nil {
 			return // already there
 		}
-		if mkdir && os.MkdirAll(filepath.Dir(target), 0o755) != nil {
-			return
+		if mkdir {
+			// Not through a symlink out of the worktree either.
+			parent := filepath.Dir(target)
+			for !exists(parent) {
+				parent = filepath.Dir(parent)
+			}
+			if !inside(parent, dst) || os.MkdirAll(filepath.Dir(target), 0o755) != nil {
+				return
+			}
 		}
 		if !inside(filepath.Dir(target), dst) {
 			return // missing, or a symlink out of the worktree
@@ -186,7 +193,8 @@ func copyFiles(src, dst string, patterns []string) []string {
 			}
 		}
 	}
-	for _, rel := range includedFiles(src) {
+	included, _ := includedFiles(src)
+	for _, rel := range included {
 		copyOne(rel, true)
 	}
 	return copied
@@ -194,15 +202,15 @@ func copyFiles(src, dst string, patterns []string) []string {
 
 // includedFiles lists the ignored files dir's .worktreeinclude matches,
 // leaving out dependency folders (node_modules), which installing fills.
-func includedFiles(dir string) []string {
+func includedFiles(dir string) ([]string, error) {
 	include := filepath.Join(dir, IncludeFile)
 	if info, err := os.Stat(include); err != nil || !info.Mode().IsRegular() {
-		return nil
+		return nil, nil
 	}
-	files, _ := git.IncludedFiles(dir, include)
+	files, err := git.IncludedFiles(dir, include)
 	return slices.DeleteFunc(files, func(rel string) bool {
 		return slices.Contains(strings.Split(rel, "/"), "node_modules")
-	})
+	}), err
 }
 
 // inside reports whether dir exists and, symlinks resolved, is root or
@@ -236,6 +244,24 @@ func KeepPatterns(cfg config.Config, path string) []string {
 		}
 	}
 	return keep
+}
+
+// CleanArtifacts removes the git-ignored files (dependencies, build output)
+// of the worktree at path, keeping the ones that match the keep patterns
+// (KeepPatterns) and the ones its .worktreeinclude lists, wherever they
+// are. With dryRun it only returns what would be removed. When the listed
+// files can't be told, nothing is removed.
+func CleanArtifacts(path string, keep []string, dryRun bool) ([]string, error) {
+	files, err := includedFiles(path)
+	if err != nil {
+		return nil, err
+	}
+	return git.CleanIgnored(path, keep, files, dryRun)
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }
 
 func matchesAny(name string, patterns []string) bool {

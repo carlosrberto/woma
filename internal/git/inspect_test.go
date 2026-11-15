@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -237,20 +238,54 @@ func TestCleanIgnored(t *testing.T) {
 	testutil.WriteFile(t, filepath.Join(dir, "notes.txt"), 10) // untracked, not ignored
 
 	keep := []string{".env", ".env.*"}
-	preview, err := CleanIgnored(dir, keep, true)
+	preview, err := CleanIgnored(dir, keep, nil, true)
 	if err != nil || strings.Join(preview, ",") != "dist/,node_modules/" {
 		t.Fatalf("preview = %v, %v", preview, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "dist")); err != nil {
 		t.Fatal("dry run removed files")
 	}
-	if _, err := CleanIgnored(dir, keep, false); err != nil {
+	if _, err := CleanIgnored(dir, keep, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	for path, want := range map[string]bool{"dist": false, "node_modules": false, ".env": true, "apps/site/.env.local": true, "notes.txt": true} {
 		_, err := os.Stat(filepath.Join(dir, path))
 		if (err == nil) != want {
 			t.Errorf("%s exists=%v, want %v", path, err == nil, want)
+		}
+	}
+}
+
+// The files to keep survive in folders git ignores whole, which a keep
+// pattern can't reach; the rest of those folders still goes.
+func TestCleanIgnoredKeepsFilesInIgnoredFolders(t *testing.T) {
+	dir := filepath.Join(testutil.TempDir(t), "web")
+	testutil.NewRepo(t, dir)
+	os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("config/\nbuild/\nlogs/*.log\n"), 0o644)
+	testutil.Git(t, dir, "add", ".gitignore")
+	testutil.Git(t, dir, "commit", "-q", "-m", "ignore")
+	keepFiles := []string{"config/local/settings.json", "build/we[ird *dir/keep?.json", "logs/app.log"}
+	gone := []string{"config/local/cache.json", "config/other/b.json", "build/out/app.js", "build/weird/keep.json", "logs/old.log"}
+	for _, f := range append(slices.Clone(keepFiles), gone...) {
+		testutil.WriteFile(t, filepath.Join(dir, f), 10)
+	}
+	testutil.WriteFile(t, filepath.Join(dir, "logs/notes.txt"), 10) // untracked, not ignored
+
+	preview, err := CleanIgnored(dir, nil, keepFiles, true)
+	if err != nil || strings.Join(preview, ",") != "build/out/,build/weird/,config/local/cache.json,config/other/,logs/old.log" {
+		t.Fatalf("preview = %v, %v", preview, err)
+	}
+	if _, err := CleanIgnored(dir, nil, keepFiles, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range append(slices.Clone(keepFiles), "logs/notes.txt") {
+		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+			t.Errorf("%s removed", f)
+		}
+	}
+	for _, f := range gone {
+		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+			t.Errorf("%s kept", f)
 		}
 	}
 }

@@ -4,6 +4,7 @@ package git
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -382,10 +384,16 @@ func IncludedFiles(dir, includeFile string) ([]string, error) {
 	if err != nil || out == "" {
 		return nil, err
 	}
-	// Of those, the ones git ignores; check-ignore exits 1 when none are.
+	// Of those, the ones git ignores.
+	return ignored(dir, strings.Split(out, "\x00"))
+}
+
+// ignored returns the paths (relative to dir) that git ignores there.
+func ignored(dir string, paths []string) ([]string, error) {
 	cmd := exec.Command("git", "-C", dir, "check-ignore", "--stdin", "-z")
-	cmd.Stdin = strings.NewReader(out)
-	ignored, err := cmd.Output()
+	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00"))
+	out, err := cmd.Output()
+	// check-ignore exits 1 when none are.
 	if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == 1 {
 		return nil, nil
 	}
@@ -393,7 +401,7 @@ func IncludedFiles(dir, includeFile string) ([]string, error) {
 		return nil, fmt.Errorf("git check-ignore: %w", err)
 	}
 	var files []string
-	for _, f := range strings.Split(string(ignored), "\x00") {
+	for _, f := range strings.Split(string(out), "\x00") {
 		if f != "" {
 			files = append(files, f)
 		}
@@ -434,9 +442,10 @@ func DeleteBranch(commonDir, branch string) error {
 }
 
 // CleanIgnored removes git-ignored files (dependencies, build output) from a
-// worktree, keeping files that match any of the keep patterns (e.g. .env).
-// With dryRun it only returns what would be removed.
-func CleanIgnored(path string, keep []string, dryRun bool) ([]string, error) {
+// worktree, keeping files that match any of the keep patterns (e.g. .env)
+// and the keepFiles (slash-separated, relative to path), even in an ignored
+// folder. With dryRun it only returns what would be removed.
+func CleanIgnored(path string, keep, keepFiles []string, dryRun bool) ([]string, error) {
 	mode := "-fdX"
 	if dryRun {
 		mode = "-ndX"
@@ -444,6 +453,13 @@ func CleanIgnored(path string, keep []string, dryRun bool) ([]string, error) {
 	args := []string{"clean", mode}
 	for _, k := range keep {
 		args = append(args, "-e", "!"+k)
+	}
+	rules, err := keepRules(path, keepFiles)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rules {
+		args = append(args, "-e", r)
 	}
 	out, err := output(context.Background(), path, args...)
 	var removed []string
@@ -456,3 +472,49 @@ func CleanIgnored(path string, keep []string, dryRun bool) ([]string, error) {
 	}
 	return removed, err
 }
+
+// keepRules are the exclude patterns that keep files from a clean. git
+// removes an ignored folder whole, whatever it holds, so each ignored
+// folder above a file is opened ("!/dir/") and the rest of it ignored again
+// ("/dir/*"), outer folders first, before the files themselves.
+func keepRules(path string, files []string) ([]string, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	seen := map[string]bool{}
+	var dirs []string
+	for _, f := range files {
+		for i := strings.LastIndex(f, "/"); i > 0 && !seen[f[:i]]; i = strings.LastIndex(f[:i], "/") {
+			seen[f[:i]] = true
+			dirs = append(dirs, f[:i])
+		}
+	}
+	var err error
+	if len(dirs) > 0 {
+		if dirs, err = ignored(path, dirs); err != nil {
+			return nil, err
+		}
+	}
+	slices.SortFunc(dirs, func(a, b string) int {
+		return cmp.Or(cmp.Compare(strings.Count(a, "/"), strings.Count(b, "/")), cmp.Compare(a, b))
+	})
+	var rules []string
+	for _, d := range dirs {
+		rules = append(rules, "!/"+escapePattern(d)+"/", "/"+escapePattern(d)+"/*")
+	}
+	for _, f := range files {
+		rules = append(rules, "!/"+escapePattern(f))
+	}
+	return rules, nil
+}
+
+// escapePattern makes a path match only itself as a gitignore pattern.
+func escapePattern(path string) string {
+	path = patternSpecials.Replace(path)
+	if strings.HasSuffix(path, " ") {
+		path = path[:len(path)-1] + `\ `
+	}
+	return path
+}
+
+var patternSpecials = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)

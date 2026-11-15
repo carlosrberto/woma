@@ -319,6 +319,63 @@ func TestInside(t *testing.T) {
 	}
 }
 
+// A .worktreeinclude file whose folder is a symlink out of the new worktree
+// isn't copied, and no folder is created through the symlink.
+func TestCopyFilesNotThroughSymlink(t *testing.T) {
+	root := testutil.TempDir(t)
+	src, dst, outside := filepath.Join(root, "web"), filepath.Join(root, "wt"), filepath.Join(root, "outside")
+	testutil.NewRepo(t, src)
+	os.WriteFile(filepath.Join(src, ".gitignore"), []byte("config/\n"), 0o644)
+	os.WriteFile(filepath.Join(src, IncludeFile), []byte("config/\n"), 0o644)
+	testutil.WriteFile(t, filepath.Join(src, "config/local/settings.json"), 8)
+	testutil.WriteFile(t, filepath.Join(src, "config/top.json"), 8)
+	os.MkdirAll(dst, 0o755)
+	os.MkdirAll(outside, 0o755)
+	os.Symlink(outside, filepath.Join(dst, "config"))
+
+	if copied := copyFiles(src, dst, nil); len(copied) != 0 {
+		t.Errorf("copied %v", copied)
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Errorf("wrote %d entries through the symlink", len(entries))
+	}
+}
+
+// Cleaning artifacts keeps the files .worktreeinclude lists inside a
+// folder git ignores whole, and removes the rest of that folder.
+func TestCleanArtifacts(t *testing.T) {
+	dir := filepath.Join(testutil.TempDir(t), "web")
+	testutil.NewRepo(t, dir)
+	os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("config/\nbuild/\n.env*\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, IncludeFile), []byte("config/local/*.json\nbuild/*.json\n"), 0o644)
+	testutil.Git(t, dir, "add", ".gitignore", IncludeFile)
+	testutil.Git(t, dir, "commit", "-q", "-m", "ignore")
+	kept := []string{".env", "config/local/settings.json", "build/flags.json"}
+	gone := []string{"config/local/cache.bin", "config/other.json", "build/out/app.js"}
+	for _, f := range append(slices.Clone(kept), gone...) {
+		testutil.WriteFile(t, filepath.Join(dir, f), 8)
+	}
+
+	keep := KeepPatterns(config.Default(), dir)
+	preview, err := CleanArtifacts(dir, keep, true)
+	if err != nil || strings.Join(preview, ",") != "build/out/,config/local/cache.bin,config/other.json" {
+		t.Fatalf("preview = %v, %v", preview, err)
+	}
+	if _, err := CleanArtifacts(dir, keep, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range kept {
+		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+			t.Errorf("%s removed", f)
+		}
+	}
+	for _, f := range gone {
+		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+			t.Errorf("%s kept", f)
+		}
+	}
+}
+
 // Artifact cleaning keeps the copy patterns and the worktree's
 // .worktreeinclude patterns, but not its comments or negations.
 func TestKeepPatterns(t *testing.T) {

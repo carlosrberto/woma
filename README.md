@@ -142,8 +142,9 @@ removed: files hard-linked from a package manager's store (pnpm) don't count.
 worktree under the cursor without deleting the worktree, the same as
 `git clean -fdX`. It shows what would be removed and asks first. Tracked
 files, untracked files you created, files matching the `copy` patterns
-(by default `.env` and `.env.*`) and the worktree's `.worktreeinclude`
-patterns are always kept.
+(by default `.env` and `.env.*`) and the files the worktree's
+`.worktreeinclude` lists are always kept; the latter even inside a folder
+git ignores whole, where the rest of the folder is removed.
 
 ### Opening worktrees
 

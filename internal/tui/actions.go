@@ -173,7 +173,7 @@ func (m *Model) previewClean() tea.Cmd {
 	keep := core.KeepPatterns(m.opts.Config, path)
 	m.cleanKeep = keep
 	return m.runOp("looking for build artifacts", func() tea.Msg {
-		files, err := git.CleanIgnored(path, keep, true)
+		files, err := core.CleanArtifacts(path, keep, true)
 		return cleanPreviewMsg{it, files, err}
 	})
 }
@@ -185,7 +185,7 @@ func (m *Model) confirmCleanKey(msg tea.KeyMsg) tea.Cmd {
 		it, keep := m.cleanTarget, m.cleanKeep
 		path, name, before := it.wt().Path, it.name, it.e.Size
 		return m.runOp("cleaning "+name, func() tea.Msg {
-			if _, err := git.CleanIgnored(path, keep, false); err != nil {
+			if _, err := core.CleanArtifacts(path, keep, false); err != nil {
 				return opMsg{err: fmt.Errorf("clean: %w", err)}
 			}
 			return opMsg{it: it, flash: fmt.Sprintf("cleaned %s (was %s)", name, HumanBytes(before)), reinspect: true}
