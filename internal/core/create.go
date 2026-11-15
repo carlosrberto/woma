@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -29,9 +30,14 @@ func WorktreeName(branch string) string {
 	return strings.ReplaceAll(branch, "/", "-")
 }
 
+// IncludeFile is the file in a repository that lists, in .gitignore syntax,
+// the ignored files to copy into its new worktrees.
+const IncludeFile = ".worktreeinclude"
+
 // CreateWorktree adds a worktree for opts.Branch to the repository that dir
-// belongs to, copies env files from the main worktree and installs
-// dependencies. It returns the new worktree's path.
+// belongs to, copies env files and the files its .worktreeinclude lists from
+// the main worktree and installs dependencies. It returns the new
+// worktree's path.
 func CreateWorktree(ctx context.Context, dir string, cfg config.Config, opts CreateOptions) (string, error) {
 	if opts.Log == nil {
 		opts.Log = io.Discard
@@ -89,7 +95,11 @@ func CreateWorktree(ctx context.Context, dir string, cfg config.Config, opts Cre
 	fmt.Fprintf(opts.Log, "created worktree %s (branch %s)\n", path, opts.Branch)
 
 	if !opts.NoCopy && !bare {
-		for _, rel := range copyFiles(repo.Path, path, cfg.Copy) {
+		patterns := cfg.Copy
+		if cfg.WorktreeincludeOnly {
+			patterns = nil
+		}
+		for _, rel := range copyFiles(repo.Path, path, patterns) {
 			fmt.Fprintf(opts.Log, "copied %s\n", rel)
 		}
 	}
@@ -135,40 +145,97 @@ func excludeFromRepo(repo git.Repo, path string) error {
 	return err
 }
 
-// copyFiles copies untracked files whose name matches patterns from src
-// into the same relative location in dst, when missing there. git lists the
-// candidates, so large ignored folders aren't walked. Folders without any
-// tracked file don't exist in a fresh checkout, so they are skipped. It
-// returns the copied paths.
+// copyFiles copies files from src into the same relative location in dst,
+// when missing there, and returns the copied paths: untracked files whose
+// name matches patterns, then the ignored files src's .worktreeinclude
+// lists. git lists the candidates, so large ignored folders aren't walked.
+// A pattern match in a folder without any tracked file is skipped, since a
+// fresh checkout doesn't have that folder; the folders of a
+// .worktreeinclude file are created.
 func copyFiles(src, dst string, patterns []string) []string {
-	if len(patterns) == 0 {
-		return nil
-	}
-	files, err := git.UntrackedFiles(src)
-	if err != nil {
-		return nil
-	}
 	var copied []string
-	for _, rel := range files {
+	seen := map[string]bool{}
+	copyOne := func(rel string, mkdir bool) {
 		rel = filepath.FromSlash(rel)
-		if strings.HasSuffix(rel, string(filepath.Separator)) || !matchesAny(filepath.Base(rel), patterns) {
-			continue
+		if seen[rel] {
+			return
 		}
+		seen[rel] = true
 		source, target := filepath.Join(src, rel), filepath.Join(dst, rel)
 		if info, err := os.Lstat(source); err != nil || !info.Mode().IsRegular() {
-			continue
+			return
 		}
 		if _, err := os.Lstat(target); err == nil {
-			continue // already there
+			return // already there
 		}
-		if _, err := os.Stat(filepath.Dir(target)); err != nil {
-			continue
+		if mkdir && os.MkdirAll(filepath.Dir(target), 0o755) != nil {
+			return
+		}
+		if !inside(filepath.Dir(target), dst) {
+			return // missing, or a symlink out of the worktree
 		}
 		if copyFile(source, target) == nil {
 			copied = append(copied, rel)
 		}
 	}
+	if len(patterns) > 0 {
+		files, _ := git.UntrackedFiles(src)
+		for _, rel := range files {
+			if !strings.HasSuffix(rel, "/") && matchesAny(path.Base(rel), patterns) {
+				copyOne(rel, false)
+			}
+		}
+	}
+	for _, rel := range includedFiles(src) {
+		copyOne(rel, true)
+	}
 	return copied
+}
+
+// includedFiles lists the ignored files dir's .worktreeinclude matches,
+// leaving out dependency folders (node_modules), which installing fills.
+func includedFiles(dir string) []string {
+	include := filepath.Join(dir, IncludeFile)
+	if info, err := os.Stat(include); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	files, _ := git.IncludedFiles(dir, include)
+	return slices.DeleteFunc(files, func(rel string) bool {
+		return slices.Contains(strings.Split(rel, "/"), "node_modules")
+	})
+}
+
+// inside reports whether dir exists and, symlinks resolved, is root or
+// within it.
+func inside(dir, root string) bool {
+	d, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return false
+	}
+	r, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(r, d)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// KeepPatterns are the patterns artifact cleaning keeps in the worktree at
+// path: the copy setting's, and the ones in its .worktreeinclude (but its
+// negations, so it keeps too much rather than too little).
+func KeepPatterns(cfg config.Config, path string) []string {
+	keep := slices.Clone(cfg.Copy)
+	b, err := os.ReadFile(filepath.Join(path, IncludeFile))
+	if err != nil {
+		return keep
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "#") && !strings.HasPrefix(line, "!") {
+			keep = append(keep, line)
+		}
+	}
+	return keep
 }
 
 func matchesAny(name string, patterns []string) bool {

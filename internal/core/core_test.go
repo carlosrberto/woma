@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -244,6 +245,91 @@ func TestCreateWorktree(t *testing.T) {
 	}
 	if _, err := CreateWorktree(context.Background(), dir, cfg, CreateOptions{Branch: "existing"}); err == nil {
 		t.Error("creating over an existing path should fail")
+	}
+}
+
+// A .worktreeinclude adds the ignored files it matches to the copy
+// patterns' ones, folders and all; files git doesn't ignore, negated ones
+// and dependency folders aren't copied. worktreeinclude_only leaves only
+// its files.
+func TestCreateWorktreeInclude(t *testing.T) {
+	root := testutil.TempDir(t)
+	dir := filepath.Join(root, "web")
+	testutil.NewRepo(t, dir)
+	os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".env*\nconfig/local/\nnode_modules/\n*.key\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, IncludeFile), []byte("# local files\nconfig/local/\n*.key\n!dev.key\nnotes.txt\n.env.shared\n"), 0o644)
+	testutil.Git(t, dir, "add", ".gitignore", IncludeFile)
+	testutil.Git(t, dir, "commit", "-q", "-m", "ignore")
+	for _, f := range []string{".env", ".env.shared", "config/local/deep/settings.json", "certs/prod.key", "dev.key", "notes.txt", "node_modules/pkg/a.key"} {
+		testutil.WriteFile(t, filepath.Join(dir, f), 8)
+	}
+
+	cfg := config.Default()
+	cfg.Install = "none"
+	path, err := CreateWorktree(context.Background(), dir, cfg, CreateOptions{Branch: "feat/search"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exists := func(f string) bool { _, err := os.Lstat(filepath.Join(path, f)); return err == nil }
+	for _, f := range []string{".env", ".env.shared", "config/local/deep/settings.json", "certs/prod.key"} {
+		if !exists(f) {
+			t.Errorf("%s not copied", f)
+		}
+	}
+	for _, f := range []string{"dev.key", "notes.txt", "node_modules"} {
+		if exists(f) {
+			t.Errorf("%s copied", f)
+		}
+	}
+
+	cfg.WorktreeincludeOnly = true
+	path, err = CreateWorktree(context.Background(), dir, cfg, CreateOptions{Branch: "feat/only"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exists(".env") || !exists(".env.shared") || !exists("certs/prod.key") {
+		t.Errorf("worktreeinclude_only: .env %v, .env.shared %v, certs/prod.key %v", exists(".env"), exists(".env.shared"), exists("certs/prod.key"))
+	}
+
+	if _, err := CreateWorktree(context.Background(), dir, cfg, CreateOptions{Branch: "feat/none", NoCopy: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".worktrees", "feat-none", ".env.shared")); err == nil {
+		t.Error("--no-copy copied .worktreeinclude files")
+	}
+}
+
+// A folder reached through a symlink out of the worktree, or a missing
+// one, is not inside it: copying never writes there.
+func TestInside(t *testing.T) {
+	root := testutil.TempDir(t)
+	wt, outside := filepath.Join(root, "wt"), filepath.Join(root, "outside")
+	os.MkdirAll(filepath.Join(wt, "config"), 0o755)
+	os.MkdirAll(outside, 0o755)
+	os.Symlink(outside, filepath.Join(wt, "link"))
+	os.Symlink(filepath.Join(wt, "config"), filepath.Join(wt, "local"))
+	for dir, want := range map[string]bool{
+		wt: true, filepath.Join(wt, "config"): true, filepath.Join(wt, "local"): true,
+		filepath.Join(wt, "link"): false, filepath.Join(wt, "missing"): false, outside: false,
+		filepath.Join(root, "wt-other"): false,
+	} {
+		if got := inside(dir, wt); got != want {
+			t.Errorf("inside(%s) = %v, want %v", dir, got, want)
+		}
+	}
+}
+
+// Artifact cleaning keeps the copy patterns and the worktree's
+// .worktreeinclude patterns, but not its comments or negations.
+func TestKeepPatterns(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Default()
+	if got := KeepPatterns(cfg, dir); !slices.Equal(got, cfg.Copy) {
+		t.Errorf("without a .worktreeinclude: %v", got)
+	}
+	os.WriteFile(filepath.Join(dir, IncludeFile), []byte("# local\n\nconfig/local/\n!dev.key\n*.key\n"), 0o644)
+	if got, want := KeepPatterns(cfg, dir), []string{".env", ".env.*", "config/local/", "*.key"}; !slices.Equal(got, want) {
+		t.Errorf("KeepPatterns = %v, want %v", got, want)
 	}
 }
 

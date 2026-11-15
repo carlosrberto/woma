@@ -483,7 +483,7 @@ func (m *Model) viewConfirmClean() string {
 		b.WriteString(styles.dim.Render(fmt.Sprintf("   … and %d more", more)) + "\n")
 	}
 	b.WriteString("\n" + styles.dim.Render(" Dependencies and build output are removed; tracked files, untracked files") + "\n")
-	b.WriteString(styles.dim.Render(" and files matching "+strings.Join(m.opts.Config.Copy, ", ")+" are kept.") + "\n\n")
+	b.WriteString(styles.dim.Render(" and files matching "+strings.Join(m.cleanKeep, ", ")+" are kept.") + "\n\n")
 	b.WriteString(" " + styles.err.Bold(true).Render("y") + " clean   " + styles.bold.Render("n") + styles.dim.Render("/esc cancel"))
 	return b.String()
 }

@@ -36,6 +36,7 @@ max_depth = 4
 stale_after = "2w"
 editor = "code"
 copy = []
+worktreeinclude_only = true
 install = "none"
 `))
 	if err != nil {
@@ -46,6 +47,9 @@ install = "none"
 	}
 	if cfg.MaxDepth != 4 || cfg.Editor != "code" || cfg.Install != "none" || len(cfg.Ignore) != 1 {
 		t.Errorf("cfg = %+v", cfg)
+	}
+	if !cfg.WorktreeincludeOnly {
+		t.Error("worktreeinclude_only not read")
 	}
 	if len(cfg.Copy) != 0 {
 		t.Errorf("explicit empty copy list should override default, got %v", cfg.Copy)

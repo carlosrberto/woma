@@ -36,6 +36,10 @@ type Config struct {
 	// worktrees (when missing there). They are also protected from
 	// artifact cleaning.
 	Copy []string `toml:"copy"`
+	// WorktreeincludeOnly makes new worktrees get only the files a
+	// repository's .worktreeinclude lists, not the Copy patterns' (which
+	// artifact cleaning still keeps).
+	WorktreeincludeOnly bool `toml:"worktreeinclude_only"`
 	// Install is run in new worktrees; empty means auto-detect from lockfiles
 	// and "none" disables it.
 	Install string `toml:"install"`
@@ -105,6 +109,9 @@ func LoadFile(path string) (Config, error) {
 	}
 	if md.IsDefined("copy") {
 		cfg.Copy = file.Copy
+	}
+	if md.IsDefined("worktreeinclude_only") {
+		cfg.WorktreeincludeOnly = file.WorktreeincludeOnly
 	}
 	if md.IsDefined("install") {
 		cfg.Install = file.Install

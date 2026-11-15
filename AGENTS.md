@@ -77,7 +77,7 @@ Packages, bottom up (`imports_test.go` enforces it):
   rules on it: `Labels`, `Safe`, `LosesWork`, `CanDeleteBranch`, filters.
   `Remove` renames the folder aside, lets git unregister the worktree,
   then deletes it, restoring the folder if git fails. `create.go` is
-  `woma new` (naming, copying `.env` files, installing dependencies).
+  `woma new` (naming, copying `.env` and `.worktreeinclude` files, installing dependencies).
 - `internal/tui` - the Bubble Tea model. Scanning streams: discovery,
   status checks and size measurements arrive as events on one channel,
   wrapped with a scan generation so a rescan drops stale ones; status and

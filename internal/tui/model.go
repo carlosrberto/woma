@@ -192,6 +192,7 @@ type Model struct {
 
 	cleanTarget *item
 	cleanFiles  []string
+	cleanKeep   []string // patterns the clean keeps (core.KeepPatterns)
 	moveInput   textinput.Model
 	moveTarget  *item
 

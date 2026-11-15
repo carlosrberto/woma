@@ -17,7 +17,7 @@ func runNew(args []string, cfg config.Config, stdout, stderr io.Writer) error {
 	fs := newFlagSet("new", "woma new <branch> [--base ref] [--path dir] [--no-copy] [--no-install] [-C dir]", stderr)
 	base := fs.String("base", "", "create the branch from this ref (default: current HEAD)")
 	path := fs.String("path", "", "where to create the worktree (default: worktree_dir from the config)")
-	noCopy := fs.Bool("no-copy", false, "don't copy env files from the main worktree")
+	noCopy := fs.Bool("no-copy", false, "don't copy env files or .worktreeinclude files from the main worktree")
 	noInstall := fs.Bool("no-install", false, "don't install dependencies")
 	dir := fs.String("C", ".", "run as if started in this directory")
 	positional, err := parseArgs(fs, args)

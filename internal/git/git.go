@@ -375,6 +375,32 @@ func UntrackedFiles(dir string) ([]string, error) {
 	return files, nil
 }
 
+// IncludedFiles lists the files in dir that git ignores and that match the
+// gitignore-style patterns in includeFile (a .worktreeinclude).
+func IncludedFiles(dir, includeFile string) ([]string, error) {
+	out, err := output(context.Background(), dir, "ls-files", "--others", "--ignored", "--exclude-from="+includeFile, "-z")
+	if err != nil || out == "" {
+		return nil, err
+	}
+	// Of those, the ones git ignores; check-ignore exits 1 when none are.
+	cmd := exec.Command("git", "-C", dir, "check-ignore", "--stdin", "-z")
+	cmd.Stdin = strings.NewReader(out)
+	ignored, err := cmd.Output()
+	if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == 1 {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("git check-ignore: %w", err)
+	}
+	var files []string
+	for _, f := range strings.Split(string(ignored), "\x00") {
+		if f != "" {
+			files = append(files, f)
+		}
+	}
+	return files, nil
+}
+
 // Lock locks a worktree so git won't prune or move it.
 func Lock(commonDir, path string) error { return run(commonDir, "worktree", "lock", path) }
 

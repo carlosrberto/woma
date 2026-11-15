@@ -141,8 +141,9 @@ removed: files hard-linked from a package manager's store (pnpm) don't count.
 `c` removes git-ignored files (`node_modules`, build output, caches) from the
 worktree under the cursor without deleting the worktree, the same as
 `git clean -fdX`. It shows what would be removed and asks first. Tracked
-files, untracked files you created, and files matching the `copy` patterns
-(by default `.env` and `.env.*`) are always kept.
+files, untracked files you created, files matching the `copy` patterns
+(by default `.env` and `.env.*`) and the worktree's `.worktreeinclude`
+patterns are always kept.
 
 ### Opening worktrees
 
@@ -225,9 +226,24 @@ path:
    `.bare` folder) `{repo}` is the folder that contains the git directory.
 2. If the branch exists locally or on a remote it is checked out; otherwise
    it is created from your current `HEAD` (or `--base`).
-3. Files matching `copy` (default `.env`, `.env.*`) are **copied, never
-   symlinked** from the main worktree, keeping their relative paths, when the
-   new checkout doesn't already have them.
+3. Files are **copied, never symlinked** from the main worktree, keeping
+   their relative paths, when the new checkout doesn't already have them:
+   - untracked files whose name matches `copy` (default `.env`, `.env.*`),
+     in folders the new checkout has;
+   - the git-ignored files that the repository's `.worktreeinclude` lists,
+     creating their folders. It's a file at the repository's root in
+     `.gitignore` syntax, the same one Claude Code, Conductor and JetBrains
+     IDEs read; files under `node_modules` are left to the install.
+
+   ```gitignore
+   # .worktreeinclude
+   .env*
+   !.env.example
+   config/local/
+   ```
+
+   With `worktreeinclude_only = true`, only `.worktreeinclude` files are
+   copied.
 4. Dependencies are installed with the `install` command, or one detected
    from lockfiles: `pnpm install`, `bun install`, `yarn install` or
    `npm install`.
@@ -236,7 +252,7 @@ path:
 | ----------------- | -------------------------------------------------------- |
 | `--base <ref>`    | Create the branch from this ref instead of `HEAD`        |
 | `--path <dir>`    | Create the worktree here instead of `worktree_dir` (relative paths are relative to `-C`) |
-| `--no-copy`       | Don't copy env files                                     |
+| `--no-copy`       | Don't copy env files or `.worktreeinclude` files         |
 | `--no-install`    | Don't install dependencies                               |
 | `-C <dir>`        | Run as if started in `<dir>`                             |
 
@@ -352,6 +368,10 @@ worktree_dir = "{repo}/.worktrees/{name}"
 
 # Files copied into new worktrees (and kept by artifact cleaning).
 copy = [".env", ".env.*"]
+
+# Copy only the files a repository's .worktreeinclude lists, not the copy
+# patterns' (artifact cleaning still keeps those).
+worktreeinclude_only = false
 
 # Install command for new worktrees: "" detects it from lockfiles,
 # "none" disables it.
