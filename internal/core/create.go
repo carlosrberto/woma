@@ -193,24 +193,22 @@ func copyFiles(src, dst string, patterns []string) []string {
 			}
 		}
 	}
-	included, _ := includedFiles(src)
+	included, _ := ignoredMatching(src, nil)
 	for _, rel := range included {
 		copyOne(rel, true)
 	}
 	return copied
 }
 
-// includedFiles lists the ignored files dir's .worktreeinclude matches,
-// leaving out dependency folders (node_modules), which installing fills.
-func includedFiles(dir string) ([]string, error) {
+// ignoredMatching lists the ignored files in dir that its .worktreeinclude
+// or one of patterns matches, leaving out dependency folders
+// (node_modules), which installing fills and git doesn't walk then.
+func ignoredMatching(dir string, patterns []string) ([]string, error) {
 	include := filepath.Join(dir, IncludeFile)
 	if info, err := os.Stat(include); err != nil || !info.Mode().IsRegular() {
-		return nil, nil
+		include = ""
 	}
-	files, err := git.IncludedFiles(dir, include)
-	return slices.DeleteFunc(files, func(rel string) bool {
-		return slices.Contains(strings.Split(rel, "/"), "node_modules")
-	}), err
+	return git.IncludedFiles(dir, include, patterns, []string{"node_modules"})
 }
 
 // inside reports whether dir exists and, symlinks resolved, is root or
@@ -248,11 +246,11 @@ func KeepPatterns(cfg config.Config, path string) []string {
 
 // CleanArtifacts removes the git-ignored files (dependencies, build output)
 // of the worktree at path, keeping the ones that match the keep patterns
-// (KeepPatterns) and the ones its .worktreeinclude lists, wherever they
-// are. With dryRun it only returns what would be removed. When the listed
-// files can't be told, nothing is removed.
+// (KeepPatterns) or its .worktreeinclude, even inside an ignored folder.
+// With dryRun it only returns what would be removed. When the kept files
+// can't be told, nothing is removed.
 func CleanArtifacts(path string, keep []string, dryRun bool) ([]string, error) {
-	files, err := includedFiles(path)
+	files, err := ignoredMatching(path, keep)
 	if err != nil {
 		return nil, err
 	}

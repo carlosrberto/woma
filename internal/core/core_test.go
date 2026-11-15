@@ -341,24 +341,26 @@ func TestCopyFilesNotThroughSymlink(t *testing.T) {
 	}
 }
 
-// Cleaning artifacts keeps the files .worktreeinclude lists inside a
-// folder git ignores whole, and removes the rest of that folder.
+// Cleaning artifacts keeps the files .worktreeinclude or the copy patterns
+// match inside a folder git ignores whole, and removes the rest of that
+// folder, dependencies included; a nested repository isn't listed.
 func TestCleanArtifacts(t *testing.T) {
 	dir := filepath.Join(testutil.TempDir(t), "web")
 	testutil.NewRepo(t, dir)
-	os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("config/\nbuild/\n.env*\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("config/\nbuild/\n.env*\nnode_modules/\n.worktrees/\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, IncludeFile), []byte("config/local/*.json\nbuild/*.json\n"), 0o644)
 	testutil.Git(t, dir, "add", ".gitignore", IncludeFile)
 	testutil.Git(t, dir, "commit", "-q", "-m", "ignore")
-	kept := []string{".env", "config/local/settings.json", "build/flags.json"}
-	gone := []string{"config/local/cache.bin", "config/other.json", "build/out/app.js"}
+	kept := []string{".env", "config/local/settings.json", "build/flags.json", "config/.env.local"}
+	gone := []string{"config/local/cache.bin", "config/other.json", "build/out/app.js", "node_modules/pkg/.env"}
 	for _, f := range append(slices.Clone(kept), gone...) {
 		testutil.WriteFile(t, filepath.Join(dir, f), 8)
 	}
+	testutil.NewRepo(t, filepath.Join(dir, ".worktrees", "nested"))
 
 	keep := KeepPatterns(config.Default(), dir)
 	preview, err := CleanArtifacts(dir, keep, true)
-	if err != nil || strings.Join(preview, ",") != "build/out/,config/local/cache.bin,config/other.json" {
+	if err != nil || strings.Join(preview, ",") != "build/out/,config/local/cache.bin,config/other.json,node_modules/" {
 		t.Fatalf("preview = %v, %v", preview, err)
 	}
 	if _, err := CleanArtifacts(dir, keep, false); err != nil {

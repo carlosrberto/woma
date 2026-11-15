@@ -378,9 +378,24 @@ func UntrackedFiles(dir string) ([]string, error) {
 }
 
 // IncludedFiles lists the files in dir that git ignores and that match the
-// gitignore-style patterns in includeFile (a .worktreeinclude).
-func IncludedFiles(dir, includeFile string) ([]string, error) {
-	out, err := output(context.Background(), dir, "ls-files", "--others", "--ignored", "--exclude-from="+includeFile, "-z")
+// gitignore-style patterns in includeFile (a .worktreeinclude; "" for
+// none) or one of patterns. Folders named one of skipDirs aren't walked.
+func IncludedFiles(dir, includeFile string, patterns, skipDirs []string) ([]string, error) {
+	args := []string{"ls-files", "--others", "--ignored", "-z"}
+	if includeFile != "" {
+		args = append(args, "--exclude-from="+includeFile)
+	}
+	for _, p := range patterns {
+		args = append(args, "--exclude="+p)
+	}
+	if includeFile == "" && len(patterns) == 0 {
+		return nil, nil
+	}
+	args = append(args, "--", ".")
+	for _, d := range skipDirs {
+		args = append(args, ":(exclude,glob)**/"+d+"/**")
+	}
+	out, err := output(context.Background(), dir, args...)
 	if err != nil || out == "" {
 		return nil, err
 	}
@@ -464,7 +479,8 @@ func CleanIgnored(path string, keep, keepFiles []string, dryRun bool) ([]string,
 	out, err := output(context.Background(), path, args...)
 	var removed []string
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		if line == "" {
+		// A nested repository (a worktree inside this one) is never removed.
+		if line == "" || strings.HasPrefix(line, "Would skip repository ") || strings.HasPrefix(line, "Skipping repository ") {
 			continue
 		}
 		line = strings.TrimPrefix(line, "Would remove ")
