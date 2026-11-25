@@ -25,7 +25,7 @@ With Homebrew, on macOS or Linux (it installs the release's prebuilt
 binary, so it takes seconds):
 
 ```sh
-brew install carlosrberto/tap/woma
+brew install makeinstall-dev/tap/woma
 ```
 
 With Go 1.24+, on any system (puts `woma` in `$(go env GOPATH)/bin`):
@@ -43,7 +43,7 @@ make install                                  # same as go install .
 make build && ln -sf "$PWD/woma" ~/.local/bin/woma
 ```
 
-`brew install --HEAD carlosrberto/tap/woma` builds the latest `main` with
+`brew install --HEAD makeinstall-dev/tap/woma` builds the latest `main` with
 Homebrew instead of the latest release.
 
 The binaries are also on [the releases](https://github.com/carlosrberto/woma/releases)

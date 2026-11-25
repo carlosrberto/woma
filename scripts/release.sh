@@ -31,7 +31,7 @@ fi
 notes=$(awk -v v="$version" 'index($0, "## [" v "]") == 1 {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md)
 [ -n "$notes" ] || fail "no CHANGELOG.md section for $version - run 'make prepare' first"
 
-[ -d "$tap/.git" ] || fail "no tap at $tap (gh repo clone carlosrberto/homebrew-tap $tap, or set TAP)"
+[ -d "$tap/.git" ] || fail "no tap at $tap (gh repo clone makeinstall-dev/homebrew-tap $tap, or set TAP)"
 [ -z "$(git -C "$tap" status --porcelain)" ] || fail "uncommitted changes in $tap"
 git -C "$tap" pull -q --ff-only
 
@@ -56,4 +56,4 @@ git -C "$tap" add Formula/woma.rb
 git -C "$tap" commit -qm "woma $version"
 git -C "$tap" push -q
 
-echo "release: published $tag - brew upgrade woma (or brew install carlosrberto/tap/woma)"
+echo "release: published $tag - brew upgrade woma (or brew install makeinstall-dev/tap/woma)"

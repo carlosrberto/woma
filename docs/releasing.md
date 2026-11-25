@@ -3,7 +3,7 @@
 A release is a tag, a GitHub release with notes from
 [CHANGELOG.md](../CHANGELOG.md) and binaries for macOS and Linux (arm64,
 amd64) with `checksums.txt`, and the Homebrew formula in
-[carlosrberto/homebrew-tap](https://github.com/carlosrberto/homebrew-tap).
+[makeinstall-dev/homebrew-tap](https://github.com/makeinstall-dev/homebrew-tap).
 `make` does all of it.
 
 The binaries aren't signed by Apple. Homebrew doesn't quarantine what it
@@ -14,7 +14,7 @@ installs build `main` from source.
 
 ## Once
 
-1. Clone the tap next to this repo: `gh repo clone carlosrberto/homebrew-tap`
+1. Clone the tap next to this repo: `gh repo clone makeinstall-dev/homebrew-tap`
    (or set `TAP=path/to/it`). Both repos must be public: a private repo's
    release downloads need a token, so `brew install` fails.
 2. `make setup`: the pre-push hook runs the tests on every push.
@@ -43,8 +43,8 @@ make release       # builds, tags, pushes, creates the GitHub release, updates t
   archive's URL and sha256 from `dist/checksums.txt`, which is committed
   and pushed.
 
-Then `brew upgrade woma` (or `brew install carlosrberto/tap/woma`) and
-`brew test woma` try it; `brew audit --strict carlosrberto/tap/woma`
+Then `brew upgrade woma` (or `brew install makeinstall-dev/tap/woma`) and
+`brew test woma` try it; `brew audit --strict makeinstall-dev/tap/woma`
 checks the formula.
 
 `make undo-release` undoes the last one: deletes the GitHub release and

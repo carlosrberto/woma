@@ -110,5 +110,5 @@ remote branch (e.g. `origin/main`) as bringing no commits. Reflogs expire
   the commit.
 - Releases: `make bump-patch|minor|major`, `make prepare`, `make release`
   (tag, GitHub release with notes and unsigned binaries from `make dist`,
-  Homebrew formula in `carlosrberto/homebrew-tap` that installs them).
+  Homebrew formula in `makeinstall-dev/homebrew-tap` that installs them).
   `docs/releasing.md` has the details.
