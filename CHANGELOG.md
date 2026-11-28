@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.0] - 2026-11-28
+
+### Features
+
+- **new:** copy the files a repository's .worktreeinclude lists
+
+### Bug Fixes
+
+- **clean:** keep copy-pattern files in ignored folders, don't walk node_modules
+- **clean:** keep .worktreeinclude files inside ignored folders
+- **screenshots:** a server of their own, no outside git env, waits that fail loudly
+
+### Internal improvements
+
+- the tap moved to makeinstall-dev/homebrew-tap
+- screenshots generated from made-up repos
+
+
 ## [0.1.1] - 2026-10-22
 
 ### Internal improvements

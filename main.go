@@ -15,7 +15,7 @@ import (
 )
 
 // version is set by a release build: -ldflags "-X main.version=1.0.0".
-var version = "0.1.1"
+var version = "0.2.0"
 
 const usage = `woma: git worktree manager
 
