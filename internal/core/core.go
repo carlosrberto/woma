@@ -25,10 +25,11 @@ type Entry struct {
 	Status git.Status
 }
 
-// Inspect measures a worktree on disk and reads its git status.
+// Inspect measures a worktree on disk and reads its git status. The main
+// worktree isn't measured: it can't be deleted, and it holds the repository.
 func Inspect(ctx context.Context, repo *git.Repo, wt git.Worktree) Entry {
 	e := Entry{Repo: repo, WT: wt}
-	if !wt.Prunable {
+	if !wt.Prunable && !wt.Main {
 		st := fsutil.Measure(ctx, wt.Path)
 		e.Size, e.Newest = st.Size, st.Newest
 	}
@@ -36,7 +37,7 @@ func Inspect(ctx context.Context, repo *git.Repo, wt git.Worktree) Entry {
 	return e
 }
 
-// InspectAll inspects every worktree of repos in parallel, calling fn (from
+// InspectAll inspects every worktree of repos, main ones included, in parallel, calling fn (from
 // a single goroutine at a time) as each one finishes.
 func InspectAll(ctx context.Context, repos []git.Repo, fn func(Entry)) {
 	jobs := make(chan Entry)
@@ -55,7 +56,7 @@ func InspectAll(ctx context.Context, repos []git.Repo, fn func(Entry)) {
 		}()
 	}
 	for i := range repos {
-		for _, wt := range repos[i].Worktrees {
+		for _, wt := range repos[i].All() {
 			jobs <- Entry{Repo: &repos[i], WT: wt}
 		}
 	}
@@ -71,10 +72,11 @@ func (e Entry) LastActivity() time.Time {
 	return e.Status.LastCommit
 }
 
-// Stale reports whether there was no activity for longer than after.
+// Stale reports whether there was no activity for longer than after. The
+// main worktree is never stale.
 func (e Entry) Stale(after time.Duration, now time.Time) bool {
 	last := e.LastActivity()
-	return after > 0 && !last.IsZero() && now.Sub(last) > after
+	return after > 0 && !e.WT.Main && !last.IsZero() && now.Sub(last) > after
 }
 
 // LosesWork reports whether removing the worktree loses anything: uncommitted
@@ -87,16 +89,18 @@ func (e Entry) LosesWork() bool {
 
 // Safe reports whether the worktree looks done with (merged, its remote
 // branch deleted, or its folder already gone) and removing it loses nothing.
+// The main worktree never is.
 func (e Entry) Safe() bool {
 	done := e.Status.Merged || e.Status.Gone || e.WT.Prunable
-	return done && !e.LosesWork() && !e.WT.Locked
+	return done && !e.LosesWork() && !e.WT.Locked && !e.WT.Main
 }
 
 // CanDeleteBranch reports whether the branch can be deleted without losing
-// commits: it is merged into the default branch or fully pushed.
+// commits: it is merged into the default branch or fully pushed. The main
+// worktree's branch is checked out there, so it can't be.
 func (e Entry) CanDeleteBranch() bool {
 	b := e.WT.Branch
-	return e.Status.Complete && b != "" && b != e.Repo.BaseBranch && (e.Status.Merged || e.Status.Unpushed == 0)
+	return !e.WT.Main && e.Status.Complete && b != "" && b != e.Repo.BaseBranch && (e.Status.Merged || e.Status.Unpushed == 0)
 }
 
 // LabelKind says how a label should be highlighted.
@@ -123,6 +127,7 @@ func (e Entry) Labels(staleAfter time.Duration, now time.Time) []Label {
 			l = append(l, Label{text, kind})
 		}
 	}
+	add(e.WT.Main, "main worktree", LabelInfo)
 	add(!e.Status.Complete, "unknown", LabelWarn)
 	add(e.WT.Prunable, "missing", LabelInfo)
 	add(e.WT.Locked, "locked", LabelDanger)
@@ -135,7 +140,8 @@ func (e Entry) Labels(staleAfter time.Duration, now time.Time) []Label {
 	return l
 }
 
-// Filter selects worktrees; all set conditions must hold.
+// Filter selects worktrees; all set conditions must hold. The conditions
+// pick worktrees to clean up, so main worktrees match only an empty filter.
 type Filter struct {
 	Merged    bool
 	Gone      bool
@@ -155,7 +161,8 @@ func (f Filter) IsZero() bool {
 // Match reports whether e satisfies every condition of f.
 func (f Filter) Match(e Entry, now time.Time) bool {
 	switch {
-	case f.Merged && !e.Status.Merged,
+	case e.WT.Main && !f.IsZero(),
+		f.Merged && !e.Status.Merged,
 		f.Gone && !e.Status.Gone,
 		f.Stale && !e.Stale(f.StaleAfter, now),
 		f.Clean && e.LosesWork(),
@@ -182,6 +189,9 @@ type Removal struct {
 // that is no longer a worktree.
 func Remove(e Entry, deleteBranch bool, freed *atomic.Int64) Removal {
 	path := e.WT.Path
+	if e.WT.Main {
+		return Removal{Err: fmt.Errorf("%s is the main worktree", path)}
+	}
 	if _, err := os.Lstat(path); err == nil {
 		if !fsutil.IsLinkedWorktree(path) {
 			return Removal{Err: fmt.Errorf("%s is not a linked worktree", path)}

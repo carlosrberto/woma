@@ -51,12 +51,12 @@ func TestListTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"REPO", "done", "merged", "1 unpushed", "modified", "api"} {
+	for _, want := range []string{"REPO", "done", "merged", "1 unpushed", "modified", "api", "main worktree"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
-	if !strings.Contains(errOut, "3 worktree(s)") {
+	if !strings.Contains(errOut, "4 worktree(s)") {
 		t.Errorf("stderr = %q", errOut)
 	}
 }
@@ -81,9 +81,14 @@ func TestListJSONAndFilters(t *testing.T) {
 		}
 		return strings.Join(n, ",")
 	}
+	// The main worktree comes first, and only without filters.
 	all := list()
-	if names(all) != "dirty,done,wip" || all[1].Repo != "api" || !all[1].Merged || !all[1].Safe || all[2].Unpushed != 1 {
+	if names(all) != "main,dirty,done,wip" || !all[0].Main || all[0].Safe || all[0].Path != filepath.Join(root, "api") ||
+		all[2].Repo != "api" || !all[2].Merged || !all[2].Safe || all[3].Unpushed != 1 {
 		t.Fatalf("all: %+v", all)
+	}
+	if got := names(list("--clean")); got != "done,wip" {
+		t.Errorf("--clean: %s", got)
 	}
 	if got := names(list("--merged")); got != "dirty,done" {
 		t.Errorf("--merged: %s", got)
@@ -149,8 +154,9 @@ func TestCleanWithBranches(t *testing.T) {
 		t.Error("wrong branches deleted")
 	}
 
-	// --force also removes the dirty one.
-	if out, _, err := woma(t, "clean", root, "--all", "--yes", "--force"); err != nil || exists(filepath.Join(root, "dirty")) {
+	// --force also removes the dirty one, never the main worktree.
+	if out, _, err := woma(t, "clean", root, "--all", "--yes", "--force"); err != nil || exists(filepath.Join(root, "dirty")) ||
+		!exists(filepath.Join(api, ".git")) || strings.Contains(out, tui.Tildify(api)+"\n") {
 		t.Fatalf("force: %v\n%s", err, out)
 	}
 	if out, _, _ := woma(t, "clean", root, "--all", "--yes"); !strings.Contains(out, "nothing to clean") {
@@ -219,7 +225,7 @@ func TestConfigRootsAndErrors(t *testing.T) {
 	os.WriteFile(cfgPath, []byte("roots = [\""+root+"\"]\n"), 0o644)
 	t.Setenv("WOMA_CONFIG", cfgPath)
 	out, _, err := woma(t, "list", "--json")
-	if err != nil || strings.Count(out, `"path"`) != 3 {
+	if err != nil || strings.Count(out, `"path"`) != 4 {
 		t.Errorf("configured roots not used: %v\n%s", err, out)
 	}
 

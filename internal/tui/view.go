@@ -190,6 +190,8 @@ func (m *Model) renderRow(r row, isCursor bool, nameW, branchW int) string {
 	switch {
 	case m.opts.Pick && !m.opts.Multi:
 		box = "" // nothing to select: enter picks the cursor
+	case !m.selectable(it):
+		box = "    "
 	case it.selected:
 		box = styles.check.Render("[x]") + " "
 	}
@@ -206,7 +208,7 @@ func (m *Model) ageCell(it *item) string {
 
 func sizeCell(it *item) string {
 	switch {
-	case it.wt().Prunable:
+	case it.wt().Prunable, it.wt().Main:
 		return styles.dim.Render(fmt.Sprintf("%*s", sizeWidth, "—"))
 	case !it.measured:
 		return styles.dim.Render(fmt.Sprintf("%*s", sizeWidth, "…"))
@@ -283,7 +285,10 @@ func (m *Model) viewDetail() string {
 			field("commit", s.Subject+styles.dim.Render(" · "+ago(s.LastCommit, now)))
 		}
 		size := "measuring…"
-		if it.measured {
+		switch {
+		case e.WT.Main:
+			size = "main worktree, not measured"
+		case it.measured:
 			size = HumanBytes(e.Size)
 		}
 		field("active", ago(e.LastActivity(), now)+styles.dim.Render(" · ")+size)

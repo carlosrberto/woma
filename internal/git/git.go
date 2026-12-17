@@ -19,13 +19,16 @@ import (
 	"sync/atomic"
 )
 
-// Worktree is a linked (non-main) worktree of a repository.
+// Worktree is a worktree of a repository: a linked one, or the main one
+// when Main is set.
 type Worktree struct {
 	Path     string
 	Branch   string // short branch name; empty when HEAD is detached
 	Head     string
 	Locked   bool
 	Prunable bool // the worktree directory no longer exists
+	Main     bool // the repository's main checkout, which is never removed
+	bare     bool
 }
 
 // Repo is a repository that has at least one linked worktree.
@@ -37,7 +40,17 @@ type Repo struct {
 	// that represent it locally and on the remote. Both may be empty.
 	BaseBranch string
 	BaseRefs   []string
-	Worktrees  []Worktree
+	// Main is the main worktree; nil when the repository is bare.
+	Main      *Worktree
+	Worktrees []Worktree // the linked worktrees
+}
+
+// All returns the main worktree, when there is one, then the linked ones.
+func (r *Repo) All() []Worktree {
+	if r.Main == nil {
+		return r.Worktrees
+	}
+	return append([]Worktree{*r.Main}, r.Worktrees...)
 }
 
 // ScanProgress is updated by Discover and can be read concurrently.
@@ -246,6 +259,10 @@ func loadRepo(ctx context.Context, commonDir string) (Repo, error) {
 		CommonDir: commonDir,
 		Worktrees: wts[1:],
 	}
+	if !main.bare {
+		main.Main = true
+		repo.Main = &main
+	}
 	if len(repo.Worktrees) > 0 {
 		repo.BaseBranch, repo.BaseRefs = baseRefs(ctx, commonDir)
 	}
@@ -302,6 +319,8 @@ func parsePorcelain(out []byte) []Worktree {
 			wt.Locked = true
 		case "prunable":
 			wt.Prunable = true
+		case "bare":
+			wt.bare = true
 		}
 	}
 	return wts

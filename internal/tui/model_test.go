@@ -120,10 +120,11 @@ func exists(path string) bool {
 
 func TestScanAndInspect(t *testing.T) {
 	m := scanned(t, fixture(t))
-	if len(m.groups) != 2 || m.groups[0].repo.Name != "api" || len(m.groups[0].items) != 2 {
+	if len(m.groups) != 2 || m.groups[0].repo.Name != "api" || len(m.groups[0].items) != 3 {
 		t.Fatalf("groups: %+v", m.groups)
 	}
-	if m.checkDone != 3 || m.checkTotal != 3 || m.sizeDone != 3 || m.sizeTotal != 3 || m.scanning {
+	// Main worktrees are inspected but not measured.
+	if m.checkDone != 5 || m.checkTotal != 5 || m.sizeDone != 3 || m.sizeTotal != 3 || m.scanning {
 		t.Fatalf("checked %d/%d measured %d/%d scanning=%v", m.checkDone, m.checkTotal, m.sizeDone, m.sizeTotal, m.scanning)
 	}
 	a, b := find(m, ".worktrees/feature-a"), find(m, ".worktrees/feature-b")
@@ -135,7 +136,7 @@ func TestScanAndInspect(t *testing.T) {
 	}
 
 	view := m.View()
-	for _, want := range []string{"api", "web", "feature-a", "merged", "modified", "1 unpushed", "locked", "3 worktrees in 2 repositories", "path", "branch"} {
+	for _, want := range []string{"api", "web", "feature-a", "merged", "modified", "1 unpushed", "locked", "5 worktrees in 2 repositories", "path", "branch"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view missing %q:\n%s", want, view)
 		}
@@ -145,16 +146,16 @@ func TestScanAndInspect(t *testing.T) {
 func TestCursorSkipsHeaders(t *testing.T) {
 	m := scanned(t, fixture(t))
 	names := []string{m.current().name}
-	for range 3 {
+	for range 5 {
 		key(m, "j")
 		names = append(names, m.current().name)
 	}
-	want := ".worktrees/feature-a,.worktrees/feature-b,web-hotfix,web-hotfix"
+	want := "api,.worktrees/feature-a,.worktrees/feature-b,web,web-hotfix,web-hotfix"
 	if got := strings.Join(names, ","); got != want {
 		t.Errorf("cursor path = %s", got)
 	}
 	key(m, "g")
-	if m.current().name != ".worktrees/feature-a" {
+	if m.current().name != "api" {
 		t.Errorf("g went to %q", m.current().name)
 	}
 }
@@ -179,6 +180,31 @@ func TestSelection(t *testing.T) {
 	}
 }
 
+func TestMainWorktreeIsProtected(t *testing.T) {
+	root := fixture(t)
+	m := scanned(t, root)
+	main := m.current()
+	if !main.wt().Main || main.name != "api" || !strings.Contains(m.labels(main), "main worktree") || main.e.Safe() {
+		t.Fatalf("first row: %+v labels=%q", main.wt(), m.labels(main))
+	}
+	for _, k := range []string{"space", "d", "enter", "c", "L", "M"} {
+		m.flash = ""
+		key(m, k)
+		if m.state != stateList || len(m.selected()) != 0 || !strings.Contains(m.flash, "main worktree") {
+			t.Fatalf("key %q on the main worktree: state=%v flash=%q", k, m.state, m.flash)
+		}
+	}
+	key(m, "A")
+	for _, it := range m.selected() {
+		if it.wt().Main {
+			t.Fatal("A selected a main worktree")
+		}
+	}
+	if !exists(filepath.Join(root, "api")) || main.wt().Locked {
+		t.Fatal("the main worktree was changed")
+	}
+}
+
 func TestSearch(t *testing.T) {
 	m := scanned(t, fixture(t))
 	key(m, "/", "h", "o", "t")
@@ -197,7 +223,7 @@ func TestSearch(t *testing.T) {
 		t.Fatalf("A with filter selected %d", len(m.selected()))
 	}
 	key(m, "esc")
-	if m.filter != "" || len(m.visible()) != 3 {
+	if m.filter != "" || len(m.visible()) != 5 {
 		t.Fatal("esc should clear the filter")
 	}
 	if cmd := key(m, "esc"); cmd != nil {
@@ -212,8 +238,9 @@ func TestSearch(t *testing.T) {
 func TestSortModes(t *testing.T) {
 	m := scanned(t, fixture(t))
 	key(m, "s")
-	if m.sort != sortSize || m.groups[0].items[0].name != ".worktrees/feature-b" {
-		t.Errorf("size sort: %v first=%s", m.sort, m.groups[0].items[0].name)
+	// The main worktree stays first.
+	if items := m.groups[0].items; m.sort != sortSize || items[0].name != "api" || items[1].name != ".worktrees/feature-b" {
+		t.Errorf("size sort: %v first=%s, %s", m.sort, items[0].name, items[1].name)
 	}
 	key(m, "s")
 	if m.sort != sortActivity || !strings.Contains(m.View(), "sort (activity)") {
@@ -228,7 +255,7 @@ func TestSortModes(t *testing.T) {
 func TestCancelDoesNotDelete(t *testing.T) {
 	root := fixture(t)
 	m := scanned(t, root)
-	key(m, "space", "enter")
+	key(m, "j", "space", "enter")
 	if m.state != stateConfirmDelete || !strings.Contains(m.View(), "Delete 1 worktree") {
 		t.Fatalf("state = %v\n%s", m.state, m.View())
 	}
@@ -242,7 +269,7 @@ func TestDeleteWithBranches(t *testing.T) {
 	root := fixture(t)
 	api := filepath.Join(root, "api")
 	m := scanned(t, root)
-	key(m, "space", "j", "space", "enter") // feature-a (merged) + feature-b (unpushed)
+	key(m, "j", "space", "j", "space", "enter") // feature-a (merged) + feature-b (unpushed)
 	view := m.View()
 	if !strings.Contains(view, "uncommitted changes") {
 		t.Errorf("confirm should warn about lost changes:\n%s", view)
@@ -268,8 +295,9 @@ func TestDeleteWithBranches(t *testing.T) {
 		t.Error("worktree folders still exist")
 	}
 
+	// api has no linked worktrees left, so only web is listed.
 	key(m, "x")
-	if m.state != stateList || len(m.allItems()) != 1 {
+	if m.state != stateList || len(m.groups) != 1 || len(m.allItems()) != 2 {
 		t.Fatalf("after delete: state=%v items=%d", m.state, len(m.allItems()))
 	}
 	if n, freed := m.Summary(); n != 2 || freed < 512<<10 {
@@ -303,13 +331,20 @@ func TestPickSingle(t *testing.T) {
 		t.Fatal("pick mode changed a worktree")
 	}
 
-	key(m, "j")
+	key(m, "j", "j")
 	cmd := key(m, "enter")
 	if got := m.Picked(); len(got) != 1 || got[0] != filepath.Join(root, "api/.worktrees/feature-b") {
 		t.Fatalf("picked %v", got)
 	}
 	if _, ok := cmd().(tea.QuitMsg); !ok {
 		t.Error("pick should quit")
+	}
+
+	// The main worktree can be picked too.
+	m = pickModel(t, root, false)
+	key(m, "enter")
+	if got := m.Picked(); len(got) != 1 || got[0] != filepath.Join(root, "api") {
+		t.Fatalf("picked %v, want the main worktree", got)
 	}
 }
 
@@ -332,7 +367,7 @@ func TestPickMulti(t *testing.T) {
 	if cmd := key(m, "d"); cmd != nil || m.state != stateList {
 		t.Fatal("delete must stay disabled with --multi")
 	}
-	key(m, "space", "G", "space") // feature-a and web-hotfix
+	key(m, "j", "space", "G", "space") // feature-a and web-hotfix
 	key(m, "enter")
 	want := []string{filepath.Join(root, "api/.worktrees/feature-a"), filepath.Join(root, "web-hotfix")}
 	if got := m.Picked(); strings.Join(got, ",") != strings.Join(want, ",") {
@@ -341,7 +376,7 @@ func TestPickMulti(t *testing.T) {
 
 	// With nothing selected, enter picks the worktree under the cursor.
 	m = pickModel(t, root, true)
-	key(m, "j", "enter")
+	key(m, "j", "j", "enter")
 	if got := m.Picked(); len(got) != 1 || got[0] != filepath.Join(root, "api/.worktrees/feature-b") {
 		t.Fatalf("picked %v", got)
 	}
@@ -351,6 +386,7 @@ func TestPickSkipsMissingWorktrees(t *testing.T) {
 	root := fixture(t)
 	os.RemoveAll(filepath.Join(root, "api/.worktrees/feature-a"))
 	m := pickModel(t, root, true)
+	key(m, "j")
 	if !m.current().wt().Prunable {
 		t.Fatal("setup: expected the missing worktree under the cursor")
 	}
@@ -366,6 +402,7 @@ func TestPickSkipsMissingWorktrees(t *testing.T) {
 func TestLockToggle(t *testing.T) {
 	root := fixture(t)
 	m := scanned(t, root)
+	key(m, "j")
 	drive(t, m, key(m, "L"))
 	repo, _ := git.LoadRepo(t.Context(), filepath.Join(root, "api"))
 	if !repo.Worktrees[0].Locked || !m.current().wt().Locked || !strings.Contains(m.flash, "locked") {
@@ -381,8 +418,8 @@ func TestLockToggle(t *testing.T) {
 func TestMove(t *testing.T) {
 	root := fixture(t)
 	m := scanned(t, root)
-	key(m, "M")
-	if m.state != stateMove || !strings.Contains(m.View(), "Move api") {
+	key(m, "j", "M")
+	if m.state != stateMove || !strings.Contains(m.View(), "Move api: .worktrees/feature-a") {
 		t.Fatalf("state = %v", m.state)
 	}
 	dest := filepath.Join(root, "moved-a")
@@ -415,6 +452,7 @@ func TestCleanArtifacts(t *testing.T) {
 	testutil.WriteFile(t, filepath.Join(featA, ".env"), 10)
 	m := scanned(t, root)
 
+	key(m, "j")
 	drive(t, m, key(m, "c"))
 	if m.state != stateConfirmClean || !strings.Contains(m.View(), "node_modules/") {
 		t.Fatalf("state = %v flash=%q\n%s", m.state, m.flash, m.View())
@@ -437,7 +475,7 @@ func TestCleanArtifacts(t *testing.T) {
 func TestRepairRescans(t *testing.T) {
 	m := scanned(t, fixture(t))
 	drive(t, m, key(m, "R"))
-	if m.state != stateList || len(m.allItems()) != 3 || !strings.Contains(m.flash, "repaired api") {
+	if m.state != stateList || len(m.allItems()) != 5 || !strings.Contains(m.flash, "repaired api") {
 		t.Fatalf("state=%v items=%d flash=%q", m.state, len(m.allItems()), m.flash)
 	}
 }
@@ -452,7 +490,7 @@ func TestTmuxOutsideTmux(t *testing.T) {
 
 func TestDetailAndHelp(t *testing.T) {
 	m := scanned(t, fixture(t))
-	key(m, "j") // feature-b
+	key(m, "j", "j") // feature-b
 	view := m.View()
 	for _, want := range []string{"no upstream", "1 commit unpushed", "changed file", "work on b", "?? data/"} {
 		if !strings.Contains(view, want) {
@@ -577,7 +615,7 @@ func TestRescanDropsStaleEvents(t *testing.T) {
 	firstRepo(t, m)
 	oldGen := m.gen
 	drive(t, m, key(m, "r"))
-	if m.gen == oldGen || len(m.allItems()) != 3 || m.streaming() {
+	if m.gen == oldGen || len(m.allItems()) != 5 || m.streaming() {
 		t.Fatalf("gen=%d items=%d streaming=%v", m.gen, len(m.allItems()), m.streaming())
 	}
 	before := len(m.allItems())
@@ -591,7 +629,7 @@ func TestDeleteWaitsForInspection(t *testing.T) {
 	m := newModel(fixture(t), false)
 	firstRepo(t, m)
 	defer m.cancel()
-	key(m, "d")
+	key(m, "j", "d")
 	if m.state != stateList || !strings.Contains(m.flash, "still inspecting") {
 		t.Fatalf("delete allowed before inspection: state=%v flash=%q", m.state, m.flash)
 	}
@@ -605,7 +643,7 @@ func TestDeleteWaitsForInspection(t *testing.T) {
 
 func TestCancelUndoesAutoSelection(t *testing.T) {
 	m := scanned(t, fixture(t))
-	key(m, "d", "n") // auto-selects feature-a, then cancels
+	key(m, "j", "d", "n") // auto-selects feature-a, then cancels
 	if len(m.selected()) != 0 {
 		t.Fatal("cancel should unselect the auto-selected worktree")
 	}
@@ -623,7 +661,7 @@ func TestCancelUndoesAutoSelection(t *testing.T) {
 func TestMoveRefusesExistingDestination(t *testing.T) {
 	root := fixture(t)
 	m := scanned(t, root)
-	key(m, "M")
+	key(m, "j", "M")
 	other := filepath.Join(root, "api/.worktrees/feature-b")
 	m.moveInput.SetValue(other)
 	if cmd := key(m, "enter"); cmd != nil || !strings.Contains(m.flash, "already exists") {
@@ -636,6 +674,7 @@ func TestMoveRefusesExistingDestination(t *testing.T) {
 
 func TestLateInspectionKeepsActionChanges(t *testing.T) {
 	m := scanned(t, fixture(t))
+	key(m, "j")
 	it := m.current()
 	stale := it.e // snapshot as an in-flight inspection would carry
 	drive(t, m, key(m, "L"))
@@ -651,7 +690,7 @@ func TestLateInspectionKeepsActionChanges(t *testing.T) {
 
 func TestCtrlCWaitsForDeletion(t *testing.T) {
 	m := scanned(t, fixture(t))
-	key(m, "space", "enter")
+	key(m, "j", "space", "enter")
 	cmd := key(m, "y")
 	_, quit := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
 	if quit != nil || !strings.Contains(m.flash, "ctrl+c is disabled") {

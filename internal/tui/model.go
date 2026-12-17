@@ -317,7 +317,7 @@ func (m *Model) inspect(it *item) {
 		<-gitSem
 		send(ctx, events, statusMsg{it, status, true})
 	}()
-	if wt.Prunable {
+	if wt.Prunable || wt.Main {
 		it.measured = true
 		return
 	}

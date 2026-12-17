@@ -39,15 +39,15 @@ func (m *Model) listKey(msg tea.KeyMsg) tea.Cmd {
 	case "end", "G":
 		m.userMove(len(m.rows))
 	case " ", "space", "x":
-		if it := m.current(); it != nil {
+		if it := m.current(); it != nil && !m.refuseSelect(it) {
 			it.selected = !it.selected
 		}
 	case "a":
 		if it := m.current(); it != nil {
-			toggleAll(m.visibleIn(m.groupOf(it)))
+			m.toggleAll(m.visibleIn(m.groupOf(it)))
 		}
 	case "A":
-		toggleAll(m.visible())
+		m.toggleAll(m.visible())
 	case "m":
 		m.selectSafe()
 	case "s":
@@ -87,6 +87,17 @@ func (m *Model) listKey(msg tea.KeyMsg) tea.Cmd {
 	}
 	m.scrollToCursor()
 	return cmd
+}
+
+// selectable reports whether it can be selected: outside pick mode
+// selecting is for deleting, which the main worktree never is.
+func (m *Model) selectable(it *item) bool {
+	return m.opts.Pick || !it.wt().Main
+}
+
+// refuseSelect reports whether it can't be selected, flashing why.
+func (m *Model) refuseSelect(it *item) bool {
+	return !m.selectable(it) && m.refuseMain(it, "deleted")
 }
 
 // pickAllows reports whether key works in pick mode, which only chooses
@@ -161,7 +172,7 @@ func (m *Model) matches(it *item) bool {
 func (m *Model) confirmDelete() {
 	m.autoSelected = nil
 	if len(m.selected()) == 0 {
-		if it := m.current(); it != nil {
+		if it := m.current(); it != nil && !m.refuseSelect(it) {
 			it.selected = true
 			m.autoSelected = it
 		}
@@ -202,22 +213,25 @@ func (m *Model) selectSafe() {
 		m.setFlash("no merged or gone worktrees without changes", false)
 		return
 	}
-	toggleAll(safe)
+	m.toggleAll(safe)
 }
 
-// toggleAll selects every item, or deselects them all if all are selected.
-func toggleAll(items []*item) {
+// toggleAll selects every selectable item, or deselects them all if all are
+// selected.
+func (m *Model) toggleAll(items []*item) {
+	items = slices.DeleteFunc(slices.Clone(items), func(it *item) bool { return !m.selectable(it) })
 	all := !slices.ContainsFunc(items, func(it *item) bool { return !it.selected })
 	for _, it := range items {
 		it.selected = !all
 	}
 }
 
-// addRepo adds a newly found repository and starts inspecting its worktrees.
+// addRepo adds a newly found repository and starts inspecting its worktrees,
+// the main one included.
 func (m *Model) addRepo(repo git.Repo, current bool) {
 	r := &repo
 	g := &group{repo: r, current: current}
-	for _, wt := range r.Worktrees {
+	for _, wt := range r.All() {
 		it := &item{name: m.displayPath(r, wt.Path)}
 		it.e.Repo, it.e.WT = r, wt
 		g.items = append(g.items, it)
@@ -283,7 +297,12 @@ func groupSize(g *group) int64 {
 	return total
 }
 
+// less orders the items of a repository: the main worktree first, then by
+// the sort mode.
 func (m *Model) less(a, b *item) bool {
+	if a.wt().Main != b.wt().Main {
+		return a.wt().Main
+	}
 	switch m.sort {
 	case sortSize:
 		if a.e.Size != b.e.Size {

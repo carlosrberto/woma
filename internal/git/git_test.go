@@ -49,6 +49,12 @@ func TestDiscover(t *testing.T) {
 	if repos[0].Name != "api" || len(repos[0].Worktrees) != 2 {
 		t.Fatalf("repo api: %+v", repos[0])
 	}
+	if main := repos[0].Main; main == nil || !main.Main || main.Path != repos[0].Path || main.Branch != "main" {
+		t.Errorf("main worktree: %+v", main)
+	}
+	if all := repos[0].All(); len(all) != 3 || !all[0].Main || all[1].Main {
+		t.Errorf("All: %+v", all)
+	}
 	if wt := repos[0].Worktrees[0]; wt.Branch != "feature-x" || !wt.Locked {
 		t.Errorf("feature-x worktree: %+v", wt)
 	}
@@ -80,6 +86,10 @@ func TestDiscoverBareRepo(t *testing.T) {
 	}
 	if len(repos) != 1 || repos[0].Name != "app" || len(repos[0].Worktrees) != 1 {
 		t.Fatalf("bare repo: %+v", repos)
+	}
+	// A bare repository has no main worktree to list.
+	if repos[0].Main != nil || len(repos[0].All()) != 1 {
+		t.Errorf("bare repo main worktree: %+v", repos[0].Main)
 	}
 }
 

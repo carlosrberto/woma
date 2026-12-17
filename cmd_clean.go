@@ -48,6 +48,9 @@ func runClean(args []string, cfg config.Config, stdin io.Reader, stdout, stderr 
 	var targets []core.Entry
 	var total int64
 	for _, e := range entries {
+		if e.WT.Main {
+			continue // never deleted, whatever the flags
+		}
 		var reason string
 		switch {
 		case *force:

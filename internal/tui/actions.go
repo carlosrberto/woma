@@ -22,10 +22,11 @@ const maxParallelDeletes = 3
 // reinspect refreshes an item after an action changed it.
 func (m *Model) reinspect(it *item) tea.Cmd {
 	ctx, repo, wt := m.ctx, it.e.Repo, it.e.WT
-	return tea.Batch(
-		func() tea.Msg { return statusMsg{it: it, status: git.Inspect(ctx, repo, wt)} },
-		func() tea.Msg { return sizeMsg{it: it, stats: fsutil.Measure(ctx, wt.Path)} },
-	)
+	status := func() tea.Msg { return statusMsg{it: it, status: git.Inspect(ctx, repo, wt)} }
+	if wt.Main {
+		return status
+	}
+	return tea.Batch(status, func() tea.Msg { return sizeMsg{it: it, stats: fsutil.Measure(ctx, wt.Path)} })
 }
 
 func (m *Model) rescan() tea.Cmd {
@@ -111,7 +112,10 @@ func (m *Model) finishDelete(msg deleteMsg) tea.Cmd {
 	for _, g := range m.groups {
 		g.items = slices.DeleteFunc(g.items, func(it *item) bool { return it.done && it.err == nil })
 	}
-	m.groups = slices.DeleteFunc(m.groups, func(g *group) bool { return len(g.items) == 0 })
+	// A repository is listed while it has linked worktrees.
+	m.groups = slices.DeleteFunc(m.groups, func(g *group) bool {
+		return !slices.ContainsFunc(g.items, func(it *item) bool { return !it.wt().Main })
+	})
 	m.rebuildRows()
 	return nil
 }
@@ -164,9 +168,19 @@ func (m *Model) openTmux() tea.Cmd {
 	})
 }
 
+// refuseMain reports whether it is the main worktree, flashing that it
+// can't be what is.
+func (m *Model) refuseMain(it *item, what string) bool {
+	if it != nil && it.wt().Main {
+		m.setFlash("the main worktree can't be "+what, true)
+		return true
+	}
+	return false
+}
+
 func (m *Model) previewClean() tea.Cmd {
 	it := m.current()
-	if it == nil || it.wt().Prunable {
+	if it == nil || it.wt().Prunable || m.refuseMain(it, "cleaned") {
 		return nil
 	}
 	path := it.wt().Path
@@ -198,7 +212,7 @@ func (m *Model) confirmCleanKey(msg tea.KeyMsg) tea.Cmd {
 
 func (m *Model) toggleLock() tea.Cmd {
 	it := m.current()
-	if it == nil {
+	if it == nil || m.refuseMain(it, "locked") {
 		return nil
 	}
 	common, path, name, locked := it.e.Repo.CommonDir, it.wt().Path, it.name, it.wt().Locked
@@ -216,7 +230,7 @@ func (m *Model) toggleLock() tea.Cmd {
 
 func (m *Model) startMove() tea.Cmd {
 	it := m.current()
-	if it == nil || it.wt().Prunable {
+	if it == nil || it.wt().Prunable || m.refuseMain(it, "moved") {
 		return nil
 	}
 	m.moveTarget = it

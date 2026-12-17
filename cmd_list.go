@@ -81,7 +81,7 @@ func collect(roots []string, cfg config.Config, filter core.Filter, stderr io.Wr
 		return nil, err
 	}
 	for _, r := range repos {
-		total += len(r.Worktrees)
+		total += len(r.All())
 	}
 
 	now := now()
@@ -102,6 +102,12 @@ func collect(roots []string, cfg config.Config, filter core.Filter, stderr io.Wr
 		a, b := entries[i], entries[j]
 		if a.Repo.Name != b.Repo.Name {
 			return a.Repo.Name < b.Repo.Name
+		}
+		if a.Repo.Path != b.Repo.Path {
+			return a.Repo.Path < b.Repo.Path
+		}
+		if a.WT.Main != b.WT.Main {
+			return a.WT.Main
 		}
 		return a.WT.Path < b.WT.Path
 	})
@@ -127,6 +133,7 @@ type jsonEntry struct {
 	Gone         bool      `json:"gone"`
 	Stale        bool      `json:"stale"`
 	Dirty        bool      `json:"dirty"`
+	Main         bool      `json:"main"`
 	Locked       bool      `json:"locked"`
 	Missing      bool      `json:"missing"`
 	Ahead        int       `json:"ahead"`
@@ -165,7 +172,7 @@ func runList(args []string, cfg config.Config, stdout, stderr io.Writer) error {
 				Repo: e.Repo.Name, RepoPath: e.Repo.Path, Path: e.WT.Path, Branch: e.WT.Branch, Head: e.WT.Head,
 				Upstream: e.Status.Upstream, Size: e.Size, LastActivity: e.LastActivity(),
 				Merged: e.Status.Merged, NoCommits: e.Status.NoCommits, Gone: e.Status.Gone, Stale: e.Stale(stale, now), Dirty: e.Status.Dirty,
-				Locked: e.WT.Locked, Missing: e.WT.Prunable, Ahead: e.Status.Ahead, Behind: e.Status.Behind,
+				Main: e.WT.Main, Locked: e.WT.Locked, Missing: e.WT.Prunable, Ahead: e.Status.Ahead, Behind: e.Status.Behind,
 				Unpushed: e.Status.Unpushed, Safe: e.Safe(),
 			})
 		}
@@ -183,8 +190,12 @@ func runList(args []string, cfg config.Config, stdout, stderr io.Writer) error {
 	var total int64
 	for _, e := range entries {
 		total += e.Size
+		size := tui.HumanBytes(e.Size)
+		if e.WT.Main {
+			size = "—" // not measured
+		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", e.Repo.Name, tui.Tildify(e.WT.Path), tui.BranchLabel(e.WT),
-			tui.Age(e.LastActivity(), now), tui.HumanBytes(e.Size), labelText(e, stale, now))
+			tui.Age(e.LastActivity(), now), size, labelText(e, stale, now))
 	}
 	tw.Flush()
 	fmt.Fprintf(stderr, "%d worktree(s), %s\n", len(entries), tui.HumanBytes(total))

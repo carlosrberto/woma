@@ -87,7 +87,10 @@ it. Deleting a worktree waits until its git status is known.
 
 Worktrees are grouped by repository. Each row shows the folder, branch, time
 since last activity (newest commit or file change), disk size and
-[labels](#labels-whats-safe-to-delete). The **detail pane** under the list
+[labels](#labels-whats-safe-to-delete). A repository's main worktree (its
+main checkout) comes first, labelled `main worktree`: you can open it or pick it,
+but it can't be selected, deleted, cleaned, locked or moved, and its size
+isn't measured (`—`). Bare repositories have no main worktree to show. The **detail pane** under the list
 shows the full path, upstream and ahead/behind counts, the last commit and
 the changed files of the worktree under the cursor.
 
@@ -165,11 +168,13 @@ editors take over the screen and return to woma when you exit them.
 | `modified`   | Uncommitted or untracked changes. **Deleting the worktree loses them.**                  |
 | `N unpushed` | Commits that exist only locally. On a branch they survive worktree deletion (branches are kept); on a detached HEAD they would be lost. |
 | `locked`     | Locked with `git worktree lock`.                                                          |
+| `main worktree` | The repository's main checkout. Listed so you can jump to it; never deleted.           |
 | `missing`    | git still tracks the worktree but its folder is gone; deleting cleans up git's records.   |
 | `unknown`    | A git check failed, so woma can't tell what deleting would lose. Treated as unsafe.      |
 
 A worktree is **safe** (what `m` and `--safe` select) when it is `merged`,
-`gone` or `missing`, deleting it loses nothing, and it is not locked.
+`gone` or `missing`, deleting it loses nothing, and it is not locked. The
+main worktree never is.
 `no commits` worktrees are not considered safe: you probably just created
 them.
 
@@ -191,7 +196,8 @@ Opens the browser described above.
 A focused picker for jumping to a worktree. It shows the same list as the
 browser, but only to choose from: move, search (`/`), sort (`s`) and toggle
 details (`i`), then press `enter`. woma prints the path of the worktree under
-the cursor and exits. Nothing else goes to stdout, so it works in `$(...)`.
+the cursor and exits. Main worktrees are listed too, so `wcd` takes you back
+to a repository's main checkout. Nothing else goes to stdout, so it works in `$(...)`.
 
 ```sh
 cd "$(woma pick ~/code)"
@@ -266,7 +272,8 @@ cd "$(woma new feat/search --no-install)"
 ### `woma list [path...]`
 
 Prints worktrees as a table (or JSON with `--json`), with the same labels as
-the browser. Accepts the filters below.
+the browser, each repository's main worktree first. Accepts the filters
+below; with a filter, main worktrees aren't listed.
 
 ```sh
 woma list ~/code --stale
@@ -276,8 +283,9 @@ woma list --json | jq '.[] | select(.safe) | .path'
 ![woma list --safe](docs/screenshots/list.svg)
 
 JSON fields: `repo`, `repo_path`, `path`, `branch`, `head`, `upstream`,
-`size` (bytes), `last_activity`, `merged`, `no_commits`, `gone`, `stale`, `dirty`,
-`locked`, `missing`, `ahead`, `behind`, `unpushed`, `safe`.
+`size` (bytes; 0 for a main worktree, which isn't measured), `last_activity`,
+`merged`, `no_commits`, `gone`, `stale`, `dirty`, `main`, `locked`, `missing`,
+`ahead`, `behind`, `unpushed`, `safe`.
 
 ### `woma clean [path...]`
 
@@ -302,7 +310,8 @@ woma clean --gone --delete-branch --yes # for scripts and cron
 
 ### Filters (`list` and `clean`)
 
-Filters combine: a worktree must match all of them.
+Filters combine: a worktree must match all of them. They never match a main
+worktree, and `clean --all` skips main worktrees too.
 
 | Filter               | Matches worktrees that…                                              |
 | -------------------- | -------------------------------------------------------------------- |
@@ -381,9 +390,11 @@ install = ""
 
 ## What woma will and won't delete
 
-- Only **linked worktrees** (created with `git worktree add`) are listed.
-  The main checkout of a repository is never shown or deleted, and woma only
-  wipes folders that have a worktree's `.git` file.
+- Only **linked worktrees** (created with `git worktree add`) are deleted.
+  A repository's main checkout is listed (labelled `main worktree`) but never
+  deleted, cleaned, locked or moved, and woma only wipes folders that have a
+  worktree's `.git` file. Repositories are listed when they have at least
+  one linked worktree.
 - Deleting a worktree removes its folder and git's record of it, like
   `git worktree remove --force`. woma first moves the folder aside and has
   git unregister it, and only then deletes the files, so a failure leaves

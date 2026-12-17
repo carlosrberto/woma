@@ -76,6 +76,8 @@ api="$CODE/acme-api"
 git init -q --bare -b main "$WORK/remotes/acme-api.git"
 git init -q -b main "$api"
 git -C "$api" remote add origin "$WORK/remotes/acme-api.git"
+# As `woma new` does, so the main worktrees don't show .worktrees as untracked.
+echo "/.worktrees/" >> "$api/.git/info/exclude"
 commit "$api" $((180 * D)) README.md "initial commit"
 commit "$api" $((35 * D)) server.go "add a health check"
 git -C "$api" push -q -u origin main
@@ -111,6 +113,7 @@ stamp "$api/.worktrees/feat-search" $((1 * D))
 # a worktree whose folder is gone.
 web="$CODE/web-app"
 git init -q -b main "$web"
+echo "/.worktrees/" >> "$web/.git/info/exclude"
 commit "$web" $((90 * D)) index.html "initial commit"
 commit "$web" $((60 * D)) app.css "add the styles"
 
@@ -130,7 +133,7 @@ rm -rf "$web/.worktrees/old-demo"
 
 # --- The scenes ---
 
-COLS=112 ROWS=24
+COLS=112 ROWS=26
 # The terminal: tokyonight's colours (the renderer's), told to woma's
 # lipgloss as a dark background.
 printf '%s\n' "set -g window-style 'fg=#c0caf5,bg=#1a1b26'" "set -g default-terminal tmux-256color" \

@@ -152,8 +152,12 @@ func TestInspectAll(t *testing.T) {
 	_, repos := repoWithWorktrees(t)
 	got := map[string]Entry{}
 	InspectAll(context.Background(), repos, func(e Entry) { got[filepath.Base(e.WT.Path)] = e })
-	if len(got) != 2 {
+	if len(got) != 3 {
 		t.Fatalf("got %d entries", len(got))
+	}
+	// The main worktree is inspected but not measured, and never safe.
+	if main := got[filepath.Base(repos[0].Path)]; !main.WT.Main || main.Size != 0 || !main.Status.Complete || main.Safe() || main.CanDeleteBranch() {
+		t.Errorf("main worktree: %+v", main)
 	}
 	if !got["done"].Status.Merged || got["wip"].Status.Unpushed != 1 || got["wip"].Size < 64<<10 {
 		t.Errorf("entries: %+v", got)
