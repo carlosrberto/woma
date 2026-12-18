@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.0] - 2026-12-18
+
+### Features
+
+- list each repository's main worktree
+
+### Internal improvements
+
+- the tap moved to carlosrberto/homebrew-tap
+
+
 ## [0.2.0] - 2026-11-28
 
 ### Features
